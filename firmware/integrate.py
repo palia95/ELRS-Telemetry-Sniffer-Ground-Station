@@ -21,7 +21,7 @@ SRC_FILES = [
     "devTransport_BLE.cpp", "devTransport_WiFiUDP.cpp",
     "devTransport_RemoteID.cpp",
     "devGhostDisplay.h", "devGhostDisplay.cpp",
-    "opendroneid.h", "opendroneid.c",
+    "opendroneid.h", "opendroneid.c", "eu_operator_id.h",
 ]
 
 # (anchor, replacement) — anchor must appear verbatim & exactly once.

@@ -336,7 +336,7 @@ Service Data: UUID 0xFFFA  Data: 0x0D 0F F2 19 01 02 42 45 4C 52 53 2D 31 32 33 
 
 Decoded (example UID redacted): `0D`=app code, `0F`=counter, `F2`=PACKED/v2,
 `19`=25, `01`=1 message, then `02 42` = BasicID/v2 IDType‑4/UAType‑2, ASCII
-`ELRS-123456789ABC` (= `ELRS-` + the hex of your target UID). **Confirmed
+`ELRS-123456789ABC` (= `ELRS-` + the module's random Basic ID hex). **Confirmed
 on‑air 2026‑08‑13.**
 
 If your scanner can't do Coded PHY, the firmware's one‑shot
@@ -370,12 +370,17 @@ SWE abcdefghijkl m   ← illustrative placeholder, not a real registration
  └ 3-letter country code (SWE, ITA, DEU, GBR, …)
 ```
 
-- Your registration document may show the number with a trailing **`-xyz`
-  secret group** (3 characters after a dash). Those are **private** (used to
-  prove you're the real operator) and must **NOT** be broadcast — drop the dash
-  and everything after it.
-- Broadcast only the **16‑character public part** (country + 12 + checksum). It
-  fits the 20‑char ODID Operator‑ID field.
+- Your registration document shows the number with a trailing **`-xyz`
+  secret group** (3 characters after a dash). Those are **private** and must
+  **NOT** be broadcast.
+- **Enter the full number including the secret** (e.g. `FIN87astrdge12k8-xyz`).
+  The firmware checks the checksum character (Luhn mod‑36 over the 12 operator
+  chars + the 3 secret chars, per EN 4709‑002) and rejects typos with
+  `[RID] OPID_ERR=…`. It then stores and broadcasts only the **16‑character
+  public part**; the secret is never saved. The GCS page runs the same check
+  before sending. Sending `O:` with nothing after it clears the ID.
+- An ID saved by an older build with the `-xyz` still attached is trimmed to
+  the 16 public chars at boot.
 
 ### 8.2 Set it over BLE
 
@@ -391,8 +396,9 @@ once starves the connection handshake and the connect fails):
    (instance 2).
 2. Nordic UART Service `6E400001‑…`.
 3. Write to characteristic **`6E400002`** (the write one), as **Text**:
-   `O:SWEabcdefghijklm` (your 16‑char operator ID; no dash/secret, no newline).
-4. Serial prints `[RID] operator ID received … saving in loop task` then
+   `O:FIN87astrdge12k8-xyz` (your full operator ID **with** the secret, no newline).
+4. Serial prints `[RID] operator ID received, checksum ok, saving in loop task`
+   (or `[RID] OPID_ERR=…` if the checksum fails, and nothing is saved) then
    `[RID] operator ID saved to NVS: '…'`. (The NVS flash write is done in the
    loop task, not the BLE callback — a flash write inside a BLE callback
    crashes the chip.)

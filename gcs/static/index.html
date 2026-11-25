@@ -86,7 +86,7 @@
       </div>
       <div class="foot" id="phraseFoot" style="margin-top:2px"></div>
       <div class="row">
-        <input id="opid" type="text" placeholder="Operator ID (Remote ID build)" autocomplete="off" spellcheck="false" maxlength="20"/>
+        <input id="opid" type="text" placeholder="Operator ID incl. secret, e.g. FIN87astrdge12k8-xyz" autocomplete="off" spellcheck="false" maxlength="24"/>
         <button id="opidBtn">Set</button>
         <button id="opidRead">Read</button>
       </div>
@@ -446,9 +446,22 @@ $('phrase').addEventListener('keydown', e=>{ if(e.key==='Enter') sendPhrase(); }
 function sendOperatorId(){
   const o = $('opid').value.trim();
   if(!o){ $('opidFoot').textContent = 'Enter an Operator ID first.'; return; }
+  const chk = euOpidCheck(o);
+  if(chk){ $('opidFoot').textContent = chk; return; }
   if(!connected()){ $('opidFoot').textContent = NOT_CONN; return; }
   send({cmd:'set_operator_id', operator_id:o});
   $('opidFoot').textContent = 'Sent — saving to device NVS…';
+}
+// EN 4709-002: CCC + 12 chars + checksum + '-' + 3 secret. Checksum = Luhn mod-36
+// over the 12 chars + secret. Mirrors firmware/src/eu_operator_id.h (the device
+// re-checks; only the 16 public chars are stored/broadcast). Returns error or ''.
+function euOpidCheck(o){
+  const m = /^([A-Za-z]{3})([0-9A-Za-z]{12})([0-9A-Za-z])-([0-9A-Za-z]{3})$/.exec(o);
+  if(!m) return 'Format: 3-letter country + 13 chars + "-" + 3 secret chars (e.g. FIN87astrdge12k8-xyz).';
+  const s = (m[2]+m[4]).toLowerCase(); let f=2, sum=0;
+  for(let i=s.length-1;i>=0;i--){ const a=f*parseInt(s[i],36); f=(f===2)?1:2; sum+=Math.floor(a/36)+a%36; }
+  const c = ((36 - sum%36)%36).toString(36);
+  return c===m[3].toLowerCase() ? '' : 'Checksum mismatch: typo in the Operator ID or the 3 secret chars.';
 }
 $('opidBtn').onclick = sendOperatorId;
 $('opid').addEventListener('keydown', e=>{ if(e.key==='Enter') sendOperatorId(); });

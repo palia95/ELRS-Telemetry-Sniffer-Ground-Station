@@ -147,6 +147,7 @@
 
 extern "C" {
 #include "opendroneid.h"
+#include "eu_operator_id.h"   // EN 4709-002 checksum check on operator ID input
 }
 
 // ---- Configurable at build time (mirrors the MY_BINDING_PHRASE pattern) ----
@@ -347,11 +348,19 @@ class RIDConfigCallbacks : public NimBLECharacteristicCallbacks {
         if (v.rfind("O:", 0) == 0) {              // "O:<operator id>"
             std::string opId = v.substr(2);
             while (!opId.empty() && (opId.back() == '\n' || opId.back() == '\r')) opId.pop_back();
-            if (opId.length() > ODID_ID_SIZE) opId.resize(ODID_ID_SIZE);   // bound untrusted input
-            strncpy(s_pendingOpId, opId.c_str(), ODID_ID_SIZE);            // fill buffer BEFORE flag
+            // Full EASA number with secret required ("CCC...-xyz"); checksum is
+            // verified and only the 16 public chars are kept. Empty = clear.
+            // Pure computation, no flash I/O -> safe in this BLE callback.
+            char pub[EUOPID_PUBLIC_LEN + 1] = {0};
+            euopid_result_t r = opId.empty() ? EUOPID_OK : euopid_validate(opId.c_str(), pub);
+            if (r != EUOPID_OK) {
+                DBGLN("[RID] OPID_ERR=%s", euopid_strerror(r));
+                return;
+            }
+            strncpy(s_pendingOpId, pub, ODID_ID_SIZE);                     // fill buffer BEFORE flag
             s_pendingOpId[ODID_ID_SIZE] = 0;
             s_pendingSave = true;
-            DBGLN("[RID] operator ID received (%u chars), saving in loop task", (unsigned)opId.length());
+            DBGLN("[RID] operator ID received, checksum ok, saving in loop task");
         }
         else if (v.rfind("C:", 0) == 0 && v.length() >= 3) {   // "C:0"=Legacy, "C:1"=C0 only
             int cls = v[2] - '0';
@@ -715,6 +724,17 @@ void RemoteID_ReportOperatorId(void)
 void RemoteID_SetOperatorId(const char *id)
 {
     if (!id) return;
+    // Same rule as the BLE path: full number with secret, checksum verified,
+    // only the 16 public chars stored/broadcast. Empty string clears the ID.
+    char pub[EUOPID_PUBLIC_LEN + 1] = {0};
+    if (*id) {
+        euopid_result_t r = euopid_validate(id, pub);
+        if (r != EUOPID_OK) {
+            DBGLN("[RID] OPID_ERR=%s", euopid_strerror(r));
+            return;
+        }
+        id = pub;
+    }
     strncpy(s_operatorId, id, ODID_ID_SIZE);
     s_operatorId[ODID_ID_SIZE] = 0;
     s_haveOperatorId = (s_operatorId[0] != 0);
@@ -948,8 +968,15 @@ void RemoteID_Transport_Init(void)
     if (savedOpId.length() > 0) {
         strncpy(s_operatorId, savedOpId.c_str(), ODID_ID_SIZE);
         s_operatorId[ODID_ID_SIZE] = 0;
+        // Older builds stored input verbatim: if a full "CCC...-xyz" number was
+        // saved, drop the secret so it is never broadcast.
+        if (strlen(s_operatorId) > EUOPID_PUBLIC_LEN && s_operatorId[EUOPID_PUBLIC_LEN] == '-') {
+            s_operatorId[EUOPID_PUBLIC_LEN] = 0;
+            s_prefs.putString("opid", s_operatorId);
+            DBGLN("[RID] stripped secret suffix from stored operator ID");
+        }
         s_haveOperatorId = true;
-        DBGLN("[RID] loaded operator ID from NVS (%u chars)", savedOpId.length());
+        DBGLN("[RID] loaded operator ID from NVS (%u chars)", (unsigned)strlen(s_operatorId));
     } else {
         DBGLN("[RID] no operator ID in NVS yet - set via BLE 'O:' char or serial 'O:<id>'");
     }

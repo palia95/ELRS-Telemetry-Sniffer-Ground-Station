@@ -13,6 +13,7 @@
 // fails loudly before it ever reaches a real aircraft.
 
 #include "opendroneid.h"
+#include "eu_operator_id.h"
 #include <assert.h>
 #include <stdio.h>
 #include <math.h>
@@ -276,5 +277,23 @@ int main(void) {
     }
     printf("PASS: GPS fix-validity gate (%zu cases, incl. stale-coords-zero-sats regression)\n",
            sizeof(fixCases)/sizeof(fixCases[0]));
+
+    // --- EU operator ID checksum (EN 4709-002), EASA's published example ---
+    {
+        char pub[EUOPID_PUBLIC_LEN + 1];
+        assert(euopid_validate("FIN87astrdge12k8-xyz", pub) == EUOPID_OK);
+        assert(strcmp(pub, "FIN87astrdge12k8") == 0);            // secret never copied
+        assert(euopid_validate("  fin87ASTRDGE12K8-XYZ\r\n", pub) == EUOPID_OK);
+        assert(strcmp(pub, "FIN87astrdge12k8") == 0);            // trimmed + case-normalized
+        assert(euopid_validate("FIN87astrdge12k9-xyz", pub) == EUOPID_ERR_CHECKSUM); // wrong check char
+        assert(euopid_validate("FIN87astrdge12k8-xyy", pub) == EUOPID_ERR_CHECKSUM); // wrong secret
+        assert(euopid_validate("FIN87astrdgel2k8-xyz", pub) == EUOPID_ERR_CHECKSUM); // 1 vs l typo
+        assert(euopid_validate("FIN87astrdge12k8", pub) == EUOPID_ERR_FORMAT);       // secret missing
+        assert(euopid_validate("FIN87astrdge12k8xyz", pub) == EUOPID_ERR_FORMAT);    // no dash
+        assert(euopid_validate("F1N87astrdge12k8-xyz", pub) == EUOPID_ERR_FORMAT);   // digit in country
+        assert(euopid_validate("FIN87astrdge12k8-xy!", pub) == EUOPID_ERR_FORMAT);   // bad char
+        assert(euopid_validate(NULL, pub) == EUOPID_ERR_FORMAT);
+    }
+    printf("PASS: EU operator ID checksum (EN 4709-002)\n");
     return 0;
 }
