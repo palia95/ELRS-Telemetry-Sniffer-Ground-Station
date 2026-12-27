@@ -5,6 +5,8 @@ sniffed by the T3-S3 sniffer — over **USB** or **BLE** — decodes it,
 optionally logs it to CSV, and shows it in a live web dashboard with a map,
 attitude indicator, compass, and all decoded values.
 
+![ELRS telemetry ground station dashboard with flight track, attitude indicator and compass](../Img/elrs-telemetry-ground-station-dashboard.webp)
+
 ```
 gcs/
   gcs.py             backend: transports + CRSF parse + CSV log + web/websocket

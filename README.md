@@ -13,14 +13,19 @@ app is a drafted skeleton, not yet functional — see **Roadmap**.
 
 ## Gallery
 
-<!--
-  Images live in Img/ (repo root of telemetry-sniffer/), not yet added.
-  Once a file lands there, drop it in below, e.g.:
-    ![Sniffer board on the bench](Img/board_bench.jpg)
-    ![GCS dashboard, live flight](Img/gcs_dashboard.jpg)
--->
+![LILYGO T3-S3 ELRS telemetry sniffer in a 3D-printed case, OLED showing live telemetry](Img/lilygo-t3-s3-elrs-telemetry-sniffer-oled.webp)
 
-*Photos coming soon — bare board, case/mount, and the GCS dashboard in use.*
+*The sniffer with live telemetry on its OLED. The printed case is not part of this repo.*
+
+![ELRS telemetry ground station dashboard with flight track, attitude indicator and compass](Img/elrs-telemetry-ground-station-dashboard.webp)
+
+*The GCS dashboard after a flight.*
+
+![ELRS telemetry ground station running on a MacBook during a field test](Img/elrs-ground-station-macbook-field-test.webp)
+
+*The macOS app during a field test.*
+
+*Coordinates and Operator ID are masked in all images.*
 
 ## Credits
 
