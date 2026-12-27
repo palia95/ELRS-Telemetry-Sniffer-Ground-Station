@@ -236,3 +236,62 @@ def test_ws_log_start_failure_keeps_socket(appdir, monkeypatch):
         finally:
             await c.close()
     run(go())
+
+
+# ---- serial command queue --------------------------------------------------
+def test_serial_commands_only_reach_the_connected_port(monkeypatch):
+    async def go():
+        import serial
+        written = []
+        up = {"A": True, "B": False}      # port -> present
+
+        class FakeSerial:
+            in_waiting = 0
+
+            def __init__(self, port, baud, timeout=None):
+                if not up[port]:
+                    raise OSError("no such port")
+                self.port = port
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def write(self, data):
+                written.append((self.port, data))
+
+            def read(self, n):
+                time.sleep(0.01)
+                return b""
+        monkeypatch.setattr(serial, "Serial", FakeSerial)
+
+        async def until(cond):
+            for _ in range(400):
+                if cond():
+                    return
+                await asyncio.sleep(0.01)
+            raise AssertionError("timed out")
+
+        mgr = gcs.Hub(asyncio.get_running_loop(), 460800).mgr
+        await mgr.start_serial("B")                    # not present
+        await until(lambda: mgr.status == "error")
+        await mgr.send_phrase("secret")                # refused, not kept
+        await mgr.start_serial("A")
+        await until(lambda: mgr.status == "connected")
+        await mgr.request_class()
+        await until(lambda: written)
+        await asyncio.sleep(0.05)
+        assert written == [("A", b"C?\n")]
+        # left in the queue when the port dropped: discarded on reconnect
+        await mgr.stop_current()
+        await mgr.start_serial("B")
+        await until(lambda: mgr.status == "error")
+        mgr._tx.put(b"P:secret\n")
+        up["B"] = True
+        await until(lambda: mgr.status == "connected")
+        await asyncio.sleep(0.05)
+        assert written == [("A", b"C?\n")]
+        await mgr.stop_current()
+    run(go())

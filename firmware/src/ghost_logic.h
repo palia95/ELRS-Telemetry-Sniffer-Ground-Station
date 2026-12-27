@@ -102,6 +102,16 @@ static inline uint8_t ghostLegacyKind(uint8_t slot, uint8_t basicOk, uint8_t sys
     }
 }
 
+// ---- Telemetry staleness ----
+// nowMs is read once at the top of loop(), so a frame handled later in the same
+// pass can carry a lastMs slightly AFTER nowMs. The age is therefore signed: an
+// unsigned subtraction would wrap and report a brand-new sample as stale.
+static inline uint8_t ghostIsStale(uint32_t nowMs, uint32_t lastMs, uint32_t maxAgeMs)
+{
+    const int32_t age = (int32_t)(nowMs - lastMs);
+    return age > 0 && (uint32_t)age > maxAgeMs;
+}
+
 // ---- Unix time at an earlier millis() ----
 // baseUnix/baseMs = last time sync. atMs may be BEFORE the sync (fix older than
 // the sync), so the delta is signed and floored (not truncated toward zero).

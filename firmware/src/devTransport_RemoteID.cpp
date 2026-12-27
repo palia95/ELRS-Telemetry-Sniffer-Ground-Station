@@ -882,7 +882,9 @@ void RemoteID_Tick(uint32_t nowMs)
     // if the sniffer lost lock on the RC link, stop claiming a fix. See
     // REMOTEID_FIX_STALE_MS's comment - this must stay comfortably above the
     // real achievable GPS cadence for this link, not a hardcoded guess.
-    if (s_haveFix && (nowMs - s_lastFixMs) > REMOTEID_FIX_STALE_MS) s_haveFix = false;
+    if (s_haveFix && ghostIsStale(nowMs, s_lastFixMs, REMOTEID_FIX_STALE_MS)) s_haveFix = false;
+    // Same link, same cadence: baro altitude goes back to "unknown" when its frames stop.
+    if (s_haveBaro && ghostIsStale(nowMs, s_lastBaroMs, REMOTEID_FIX_STALE_MS)) s_haveBaro = false;
 
     // WAIT state: no drone telemetry (no GPS fix, ever or currently) means we
     // have nothing real to report. Broadcasting a Basic-ID-only "drone" with an

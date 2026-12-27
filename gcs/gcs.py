@@ -217,11 +217,20 @@ class TransportManager:
         self._ser_thread = None
         self._ble_stop = None
         self._ble_task = None
-        self._tx = queue.Queue()      # bytes to write out over the active serial port
+        self._tx = None               # outbound queue of the current serial connection
         self._ble_client = None       # set while a BLE client is connected
 
     def info(self):
         return {"kind": self.kind, "desc": self.desc, "status": self.status}
+
+    def _queue_serial(self, payload):
+        """Queue a command for the connected serial port. Refused while the port
+        is down, so a command can't sit and go to whatever connects next."""
+        if self.kind != "serial" or self.status != "connected" or self._tx is None:
+            print("[gcs] command not sent: serial not connected")
+            return False
+        self._tx.put(payload)
+        return True
 
     async def send_phrase(self, phrase):
         """Push a binding phrase to the sniffer so it recomputes the ELRS UID.
@@ -231,8 +240,8 @@ class TransportManager:
         if not phrase:
             return
         if self.kind == "serial":
-            self._tx.put(("P:" + phrase + "\n").encode())
-            print("[gcs] queued phrase over serial")
+            if self._queue_serial(("P:" + phrase + "\n").encode()):
+                print("[gcs] queued phrase over serial")
         else:
             print("[gcs] phrase not sent: serial only")
 
@@ -243,8 +252,8 @@ class TransportManager:
             return
         payload = ("O:" + opid + "\n").encode()
         if self.kind == "serial":
-            self._tx.put(payload)
-            print(f"[gcs] queued operator ID over serial: {opid!r}")
+            if self._queue_serial(payload):
+                print(f"[gcs] queued operator ID over serial: {opid!r}")
         elif self.kind == "ble" and self._ble_client is not None:
             try:
                 await self._ble_client.write_gatt_char(NUS_RX, payload, response=False)
@@ -256,8 +265,8 @@ class TransportManager:
         """Ask the device to echo its current Operator ID ("O?"). Serial only -
         the Remote ID BLE config characteristic is write-only (no read-back)."""
         if self.kind == "serial":
-            self._tx.put(b"O?\n")
-            print("[gcs] requested operator ID over serial")
+            if self._queue_serial(b"O?\n"):
+                print("[gcs] requested operator ID over serial")
 
     async def send_class(self, class_num):
         """Set the EU UA class on the Remote ID firmware. Only 0 (Legacy - no
@@ -273,8 +282,8 @@ class TransportManager:
         payload = ("C:" + str(n) + "\n").encode()
         label = "C0" if n == 1 else "Legacy"
         if self.kind == "serial":
-            self._tx.put(payload)
-            print(f"[gcs] queued EU class {label} over serial")
+            if self._queue_serial(payload):
+                print(f"[gcs] queued EU class {label} over serial")
         elif self.kind == "ble" and self._ble_client is not None:
             try:
                 await self._ble_client.write_gatt_char(NUS_RX, payload, response=False)
@@ -285,8 +294,8 @@ class TransportManager:
     async def request_class(self):
         """Ask the device to echo its current EU class ("C?"). Serial only."""
         if self.kind == "serial":
-            self._tx.put(b"C?\n")
-            print("[gcs] requested EU class over serial")
+            if self._queue_serial(b"C?\n"):
+                print("[gcs] requested EU class over serial")
 
     async def send_time(self):
         """Push this machine's current UTC time to the Remote ID firmware
@@ -298,8 +307,8 @@ class TransportManager:
         request_time() - the firmware doesn't echo it back."""
         if self.kind == "serial":
             payload = ("T:" + str(int(time.time())) + "\n").encode()
-            self._tx.put(payload)
-            print("[gcs] queued UTC time sync over serial")
+            if self._queue_serial(payload):
+                print("[gcs] queued UTC time sync over serial")
 
     async def send_legacy_enabled(self, enabled):
         """Enable/disable the Legacy (1M PHY) ODID broadcast ("L:0|1"). Serial
@@ -307,26 +316,26 @@ class TransportManager:
         nearly all iOS and older-Android scanners won't see the broadcast at
         all - see docs before flipping this off in the field."""
         if self.kind == "serial":
-            self._tx.put(("L:" + ("1" if enabled else "0") + "\n").encode())
-            print(f"[gcs] queued Legacy PHY {'ON' if enabled else 'OFF'} over serial")
+            if self._queue_serial(("L:" + ("1" if enabled else "0") + "\n").encode()):
+                print(f"[gcs] queued Legacy PHY {'ON' if enabled else 'OFF'} over serial")
 
     async def request_legacy_enabled(self):
         if self.kind == "serial":
-            self._tx.put(b"L?\n")
-            print("[gcs] requested Legacy PHY state over serial")
+            if self._queue_serial(b"L?\n"):
+                print("[gcs] requested Legacy PHY state over serial")
 
     async def send_coded_enabled(self, enabled):
         """Enable/disable the Coded PHY / Long Range ODID broadcast ("R:0|1").
         Serial only. Only a subset of Android phones can scan Coded PHY at
         all - see docs before disabling the other PHY along with this one."""
         if self.kind == "serial":
-            self._tx.put(("R:" + ("1" if enabled else "0") + "\n").encode())
-            print(f"[gcs] queued Coded PHY {'ON' if enabled else 'OFF'} over serial")
+            if self._queue_serial(("R:" + ("1" if enabled else "0") + "\n").encode()):
+                print(f"[gcs] queued Coded PHY {'ON' if enabled else 'OFF'} over serial")
 
     async def request_coded_enabled(self):
         if self.kind == "serial":
-            self._tx.put(b"R?\n")
-            print("[gcs] requested Coded PHY state over serial")
+            if self._queue_serial(b"R?\n"):
+                print("[gcs] requested Coded PHY state over serial")
 
     def mark(self, status, desc=None):
         self.status = status
@@ -341,7 +350,7 @@ class TransportManager:
     async def stop_current(self):
         if self._ser_stop:
             self._ser_stop.set()
-        self._ser_stop = self._ser_thread = None
+        self._ser_stop = self._ser_thread = self._tx = None
         if self._ble_stop:
             self._ble_stop.set()
         if self._ble_task:
@@ -361,8 +370,9 @@ class TransportManager:
         self.desc = port
         self.status = "connecting"
         self._ser_stop = threading.Event()
+        self._tx = queue.Queue()      # one per connection: never shared with an old reader
         self._ser_thread = threading.Thread(
-            target=serial_reader, args=(self.hub, port, self.baud, self._ser_stop, self),
+            target=serial_reader, args=(self.hub, port, self.baud, self._ser_stop, self, self._tx),
             daemon=True)
         self._ser_thread.start()
         await self.hub.broadcast_sources()
@@ -378,7 +388,7 @@ class TransportManager:
 
 
 # --- transport workers -----------------------------------------------------
-def serial_reader(hub, port, baud, stop, mgr):
+def serial_reader(hub, port, baud, stop, mgr, tx):
     try:
         import serial
     except Exception:
@@ -387,6 +397,10 @@ def serial_reader(hub, port, baud, stop, mgr):
     while not stop.is_set():
         try:
             with serial.Serial(port, baud, timeout=0.1) as ser:
+                # Drop commands left over from before the port dropped out: a
+                # different device may be answering on it now.
+                while not tx.empty():
+                    tx.get_nowait()
                 mgr.mark("connected", port)
                 print(f"[gcs] serial connected {port} @ {baud}")
                 buf = b""
@@ -394,7 +408,7 @@ def serial_reader(hub, port, baud, stop, mgr):
                     # flush any outbound commands (e.g. "P:<phrase>")
                     try:
                         while True:
-                            ser.write(mgr._tx.get_nowait())
+                            ser.write(tx.get_nowait())
                     except queue.Empty:
                         pass
                     # read(256) would block until 256 bytes or the timeout: take

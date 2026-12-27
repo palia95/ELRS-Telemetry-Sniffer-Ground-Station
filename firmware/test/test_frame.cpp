@@ -246,7 +246,19 @@ static void testTlmLq(void) {
     assert(ghostTlmLq(3, 150, 32, 0) == 0);
 }
 
+// Staleness: a sample stamped just after the loop's nowMs is fresh, not wrapped.
+static void testStale(void) {
+    assert(!ghostIsStale(100000, 100001, 12000));      // the regression: stamped 1 ms after nowMs
+    assert(!ghostIsStale(100000, 100000, 12000));
+    assert(!ghostIsStale(112000, 100000, 12000));      // exactly at the limit
+    assert(ghostIsStale(112001, 100000, 12000));
+    assert(!ghostIsStale(500, 0xFFFFFF00u, 12000));    // millis() wrap between the two
+    assert(ghostIsStale(13000, 0xFFFFFF00u, 12000));
+    puts("PASS staleness (sample newer than nowMs, millis wrap)");
+}
+
 int main(void) {
+    testStale();
     testTlmLq();
     testClean();
     testLostMiddle();
